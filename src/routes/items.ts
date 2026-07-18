@@ -183,4 +183,52 @@ router.get("/items/:id", async (req, res) => {
     });
   }
 });
+
+
+router.put("/items/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updateData = req.body;
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid item ID format",
+      });
+    }
+
+    const collections = await getCollections();
+
+    const result = await collections.items.findOneAndUpdate(
+      { _id: new ObjectId(id) },
+      {
+        $set: {
+          ...updateData,
+          updatedAt: new Date(),
+        },
+      },
+      { returnDocument: "after" },
+    );
+
+    if (!result) {
+      return res.status(404).json({
+        success: false,
+        error: "Wellness kit not found or failed to update",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Wellness kit updated successfully",
+      item: result,
+    });
+  } catch (error: any) {
+    console.error("Error updating item:", error);
+    res.status(500).json({
+      success: false,
+      error: error.message || "Internal Server Error",
+    });
+  }
+});
+
+
 export default router;
