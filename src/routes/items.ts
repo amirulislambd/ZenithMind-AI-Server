@@ -68,4 +68,42 @@ router.post("/add/item", verifyToken, async (req: AuthRequest, res: Response) =>
   }
 });
 
+router.get("/items", async (req, res) => {
+  try {
+    const page = parseInt(req.query.page as string) || 1;
+    const limit = parseInt(req.query.limit as string) || 9;
+    const skip = (page - 1) * limit;
+
+    const collections = await getCollections();
+    const query = { status: "active" };
+
+    const items = await collections.items
+      .find(query)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .toArray();
+
+    const totalItems = await collections.items.countDocuments(query);
+    const totalPages = Math.ceil(totalItems / limit);
+
+    res.status(200).json({
+      success: true,
+      items,
+      pagination: {
+        totalItems,
+        totalPages,
+        currentPage: page,
+        hasNextPage: page < totalPages,
+      },
+    });
+  } catch (error: any) {
+    console.error("Error fetching items:", error);
+    res.status(500).json({
+      success: false,
+      error: error.message || "Internal Server Error",
+    });
+  }
+});
+
 export default router;
