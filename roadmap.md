@@ -339,7 +339,7 @@ Output: Provide the backend native token verification middleware, the native see
 ```
 ---
 
-## 8. Protected Page: Add Items (/items/add)
+## 8. Protected Page: Add Items (/items/add) [x]
 
 - Only accessible when logged in; redirect others to /login
 - Form fields:

@@ -13,11 +13,20 @@ export interface AuthRequest extends Request{
 }
 
 export const verifyToken = async (req:AuthRequest, res:Response, next:NextFunction) => {
-    const authorizationHeader = req.headers.authorization;
-    if(!authorizationHeader){
-        return res.status(401).json({success:false, message:"Unauthorized Access"});
+    const authHeader =
+      req.headers.authorization || req.headers["x-token"] || req.headers.token;
+    const rawValue = Array.isArray(authHeader) ? authHeader[0] : authHeader;
+
+    if (!rawValue) {
+      return res
+        .status(401)
+        .json({ success: false, message: "Unauthorized Access" });
     }
-    const token = authorizationHeader.split(" ")[1];
+
+    const token = rawValue.startsWith("Bearer ")
+      ? rawValue.replace("Bearer ", "").trim()
+      : rawValue.replace(/^token\s+/i, "").trim();
+
     if(!token){
         return res.status(401).json({success:false, message:"Unauthorized Access"});
     }
