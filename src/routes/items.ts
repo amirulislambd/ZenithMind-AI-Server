@@ -1,72 +1,104 @@
 import { Router, Request, Response } from "express";
-import { getCollections } from "../lib/mongodb";
+import { getCollection, getCollections } from "../lib/mongodb";
 import { AuthRequest, verifyToken } from "../middleware/auth";
 import { ObjectId } from "mongodb";
 
 const router = Router();
 
-router.post("/add/item", verifyToken, async (req: AuthRequest, res: Response) => {
-  try {
-    const { title, shortDescription, fullDescription, price, category, imageUrl } = req.body;
+router.post(
+  "/add/item",
+  verifyToken,
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const {
+        title,
+        shortDescription,
+        fullDescription,
+        price,
+        category,
+        imageUrl,
+      } = req.body;
 
-    if (!title || typeof title !== "string") {
-      return res.status(400).json({ success: false, message: "Title is required" });
-    }
+      if (!title || typeof title !== "string") {
+        return res
+          .status(400)
+          .json({ success: false, message: "Title is required" });
+      }
 
-    if (!shortDescription || typeof shortDescription !== "string") {
-      return res.status(400).json({ success: false, message: "Short description is required" });
-    }
+      if (!shortDescription || typeof shortDescription !== "string") {
+        return res
+          .status(400)
+          .json({ success: false, message: "Short description is required" });
+      }
 
-    if (!fullDescription || typeof fullDescription !== "string") {
-      return res.status(400).json({ success: false, message: "Full description is required" });
-    }
+      if (!fullDescription || typeof fullDescription !== "string") {
+        return res
+          .status(400)
+          .json({ success: false, message: "Full description is required" });
+      }
 
-    if (!category || typeof category !== "string") {
-      return res.status(400).json({ success: false, message: "Category is required" });
-    }
+      if (!category || typeof category !== "string") {
+        return res
+          .status(400)
+          .json({ success: false, message: "Category is required" });
+      }
 
-    if (!imageUrl || typeof imageUrl !== "string") {
-      return res.status(400).json({ success: false, message: "Image URL is required" });
-    }
+      if (!imageUrl || typeof imageUrl !== "string") {
+        return res
+          .status(400)
+          .json({ success: false, message: "Image URL is required" });
+      }
 
-    const parsedPrice = Number(price);
-    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
-      return res.status(400).json({ success: false, message: "Price must be a positive number" });
-    }
+      const parsedPrice = Number(price);
+      if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+        return res
+          .status(400)
+          .json({ success: false, message: "Price must be a positive number" });
+      }
 
-    if (!req.user?._id) {
-      return res.status(401).json({ success: false, message: "Unauthorized Access" });
-    }
+      if (!req.user?._id) {
+        return res
+          .status(401)
+          .json({ success: false, message: "Unauthorized Access" });
+      }
 
-    const collections = await getCollections();
-    const itemDoc = {
+      const collections = await getCollections();
+      const itemDoc = {
         title: title.trim(),
         shortDescription: shortDescription.trim(),
         fullDescription: fullDescription.trim(),
         price: parsedPrice,
         category: category.trim(),
         imageUrl: imageUrl.trim(),
-        createdBy: typeof req.user._id === "string" ? new ObjectId(req.user._id) : req.user._id,
-        status: "active", 
-        aiAnalyzed: false, 
+        createdBy:
+          typeof req.user._id === "string"
+            ? new ObjectId(req.user._id)
+            : req.user._id,
+        status: "active",
+        aiAnalyzed: false,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
-    const result = await collections.items.insertOne(itemDoc as Record<string, unknown>);
+      const result = await collections.items.insertOne(
+        itemDoc as Record<string, unknown>,
+      );
 
-    return res.status(201).json({
-      success: true,
-      message: "Item added successfully",
-      item: {
-        ...itemDoc,
-        _id: result.insertedId,
-      },
-    });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ success: false, message: "Failed to add item" });
-  }
-});
+      return res.status(201).json({
+        success: true,
+        message: "Item added successfully",
+        item: {
+          ...itemDoc,
+          _id: result.insertedId,
+        },
+      });
+    } catch (error) {
+      console.error(error);
+      return res
+        .status(500)
+        .json({ success: false, message: "Failed to add item" });
+    }
+  },
+);
 
 router.get("/items", async (req, res) => {
   try {
@@ -106,4 +138,49 @@ router.get("/items", async (req, res) => {
   }
 });
 
+router.get("/items/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid item ID format",
+      });
+    }
+
+    const collections = await getCollections();
+
+    const item = await collections.items.findOne({
+      _id: new ObjectId(id),
+      status: "active",
+    });
+
+    if (!item) {
+      return res.status(404).json({
+        success: false,
+        error: "Wellness kit not found",
+      });
+    }
+    const relatedItems = await collections.items
+      .find({
+        category: item.category,
+        _id: { $ne: item._id },
+        status: "active",
+      })
+      .limit(4)
+      .toArray();
+
+    res.status(200).json({
+      success: true,
+      item,
+      relatedItems,
+    });
+  } catch (error: any) {
+    console.error("Error fetching item details:", error);
+    res.status(500).json({
+      success: false,
+      error: error.message || "Internal Server Error",
+    });
+  }
+});
 export default router;
