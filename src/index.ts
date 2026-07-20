@@ -2,6 +2,8 @@ import express, { Request, Response } from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import itemsRouter from "./routes/items";
+import aiRouter from "./routes/ai.route";
+import homeRouter from "./routes/home";
 import { dbPromise } from "./lib/mongodb";
 
 dotenv.config();
@@ -16,7 +18,16 @@ app.use(
 
 app.use(express.json());
 
+app.use("/api", aiRouter);
 app.use("/api", itemsRouter);
+app.use("/api", homeRouter);
+
+app.get("/api/ping-root", (req, res) => {
+  res.json({
+    success: true,
+    message: "ROOT ROUTE WORKING",
+  });
+});
 
 app.get("/", (req: Request, res: Response) => {
   res.json({ success: true, message: "ZenithMind AI Server API Layer Active" });

@@ -1,6 +1,6 @@
 import { Router, Request, Response } from "express";
 import { getCollection, getCollections } from "../lib/mongodb";
-import { AuthRequest, verifyToken } from "../middleware/auth";
+import { AuthRequest, verifyAdmin, verifyToken } from "../middleware/auth";
 import { ObjectId } from "mongodb";
 
 const router = Router();
@@ -184,7 +184,6 @@ router.get("/items/:id", async (req, res) => {
   }
 });
 
-
 router.put("/items/:id", async (req, res) => {
   try {
     const { id } = req.params;
@@ -230,5 +229,65 @@ router.put("/items/:id", async (req, res) => {
   }
 });
 
+router.delete("/items/:id", verifyToken, verifyAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const user = (req as any).user; //
+    if (!id || typeof id !== "string" || !ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid or malformed item ID format",
+      });
+    }
+    if (!user) {
+      return res
+        .status(401)
+        .json({ success: false, error: "Unauthorized access" });
+    }
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid item ID format",
+      });
+    }
+
+    const collections = await getCollections();
+    const itemObjectId = new ObjectId(id);
+
+    const item = await collections.items.findOne({ _id: itemObjectId });
+
+    if (!item) {
+      return res.status(404).json({
+        success: false,
+        error: "Managed item not found",
+      });
+    }
+
+    const isOwner =
+      item.createdBy && item.createdBy.toString() === user._id.toString();
+    const isAdmin = user.role === "admin";
+
+    if (!isOwner && !isAdmin) {
+      return res.status(403).json({
+        success: false,
+        error: "Forbidden: You do not have permission to delete this item",
+      });
+    }
+
+    await collections.items.deleteOne({ _id: itemObjectId });
+
+    res.status(200).json({
+      success: true,
+      message: "Item deleted from ledger successfully",
+    });
+  } catch (error: any) {
+    console.error("Error deleting item:", error);
+    res.status(500).json({
+      success: false,
+      error: error.message || "Internal Server Error",
+    });
+  }
+});
 
 export default router;

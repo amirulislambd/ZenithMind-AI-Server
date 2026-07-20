@@ -19,6 +19,7 @@ export type Collections = {
   user: Collection<Document>;
   session: Collection<Document>;
   items: Collection<Document>;
+  chats: Collection<Document>;
 };
 
 export async function getCollections(): Promise<Collections> {
@@ -27,6 +28,7 @@ export async function getCollections(): Promise<Collections> {
     user: db.collection("user"),
     session: db.collection("session"),
     items: db.collection("items"),
+    chats: db.collection("chats"),
   };
 }
 
