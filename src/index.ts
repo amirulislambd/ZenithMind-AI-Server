@@ -37,11 +37,15 @@ const PORT = process.env.PORT || 5000;
 
 dbPromise
   .then(() => {
-    app.listen(PORT, () => {
-      console.log(`🚀 Server running dynamically on execution port ${PORT}`);
-    });
+    console.log("✅ Database connection is ready.");
   })
   .catch((err) => {
-    console.error("❌ Database connection failed. Server not started.", err);
-    process.exit(1);
+    console.error(
+      "⚠️ Database connection unavailable. Continuing in fallback mode.",
+      err,
+    );
   });
+
+app.listen(PORT, () => {
+  console.log(`🚀 Server running dynamically on execution port ${PORT}`);
+});

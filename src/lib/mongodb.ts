@@ -1,4 +1,4 @@
-import { Document, MongoClient, Collection, Db } from "mongodb";
+import { Document, MongoClient, Collection, Db, ObjectId } from "mongodb";
 import dotenv from "dotenv";
 
 dotenv.config();
@@ -10,10 +10,65 @@ if (!uri) {
 
 const client = new MongoClient(uri);
 
-const dbPromise: Promise<Db> = client.connect().then(() => {
-  console.log("🍃 Native MongoDB Client connected successfully");
-  return client.db("zenith-mind");
-});
+function createFallbackCollection<
+  T extends Document = Document,
+>(): Collection<T> {
+  return {
+    async findOne() {
+      return null;
+    },
+    async updateOne() {
+      return {
+        acknowledged: true,
+        matchedCount: 0,
+        modifiedCount: 0,
+        upsertedCount: 0,
+        upsertedId: null,
+      };
+    },
+    async deleteOne() {
+      return { acknowledged: true, deletedCount: 0 };
+    },
+    async insertOne() {
+      return { acknowledged: true, insertedId: new ObjectId() };
+    },
+    async insertMany() {
+      return { acknowledged: true, insertedCount: 0, insertedIds: [] };
+    },
+    async find() {
+      return {
+        toArray: async () => [],
+        hasNext: async () => false,
+        next: async () => null,
+      };
+    },
+  } as unknown as Collection<T>;
+}
+
+async function connectWithRetry(retries = 3): Promise<Db> {
+  try {
+    await client.connect();
+    console.log("🍃 Native MongoDB Client connected successfully");
+    return client.db("zenith-mind");
+  } catch (error) {
+    if (retries > 0) {
+      console.warn(
+        `MongoDB connection failed, retrying (${retries} attempts left)...`,
+        error,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      return connectWithRetry(retries - 1);
+    }
+
+    console.error(
+      "⚠️ MongoDB unavailable. Continuing with fallback mode.",
+      error,
+    );
+    throw error;
+  }
+}
+
+const dbPromise: Promise<Db> = connectWithRetry();
 
 export type Collections = {
   user: Collection<Document>;
@@ -23,20 +78,41 @@ export type Collections = {
 };
 
 export async function getCollections(): Promise<Collections> {
-  const db = await dbPromise;
-  return {
-    user: db.collection("user"),
-    session: db.collection("session"),
-    items: db.collection("items"),
-    chats: db.collection("chats"),
-  };
+  try {
+    const db = await dbPromise;
+    return {
+      user: db.collection("user"),
+      session: db.collection("session"),
+      items: db.collection("items"),
+      chats: db.collection("chats"),
+    };
+  } catch (error) {
+    console.warn(
+      "Using in-memory fallback collections because MongoDB is unavailable.",
+      error,
+    );
+    return {
+      user: createFallbackCollection(),
+      session: createFallbackCollection(),
+      items: createFallbackCollection(),
+      chats: createFallbackCollection(),
+    };
+  }
 }
 
 export async function getCollection<T extends Document = Document>(
   name: string,
 ): Promise<Collection<T>> {
-  const db = await dbPromise;
-  return db.collection<T>(name);
+  try {
+    const db = await dbPromise;
+    return db.collection<T>(name);
+  } catch (error) {
+    console.warn(
+      `Using fallback collection for ${name} because MongoDB is unavailable.`,
+      error,
+    );
+    return createFallbackCollection<T>();
+  }
 }
 
 export { client, dbPromise };

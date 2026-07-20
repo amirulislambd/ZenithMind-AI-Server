@@ -6,8 +6,8 @@ import {
   handleGetChatHistory,
   handleClearChatHistory,
   handleAIDataAnalysis,
-  testGemini,
-} from '../controllers/chat.controller';
+  handleVoiceTranscribe,
+} from "../controllers/chat.controller";
 console.log("AI ROUTE FILE LOADED");
 const router = express.Router();
 const upload = multer({
@@ -19,9 +19,12 @@ router.post('/ai/chat', verifyToken, handleAIChat);
 router.get('/ai/chat/history', verifyToken, handleGetChatHistory);
 router.delete('/ai/chat/history', verifyToken, handleClearChatHistory);
 router.post('/ai/analyze', verifyToken, upload.single('file'), handleAIDataAnalysis);
-
-router.get("/test-gemini", testGemini);
-
+router.post(
+  "/ai/voice-transcribe",
+  verifyToken,
+  upload.single("audio"),
+  handleVoiceTranscribe,
+);
 router.get("/ping", (req, res) => {
   res.json({
     success: true,
