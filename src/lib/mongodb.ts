@@ -3,12 +3,15 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-const uri = process.env.MONGO_URI || process.env.MONGODB_URI;
+const uri = process.env.MONGO_URI || process.env.MONGODB_URI || "";
 if (!uri) {
-  throw new Error("Missing MONGO_URI/MONGODB_URI environment variable");
+  console.error(
+    "⚠️ Missing MONGO_URI/MONGODB_URI environment variable. " +
+    "Database operations will use fallback mode."
+  );
 }
 
-const client = new MongoClient(uri);
+const client = uri ? new MongoClient(uri) : null;
 
 function createFallbackCollection<
   T extends Document = Document,
@@ -46,6 +49,9 @@ function createFallbackCollection<
 }
 
 async function connectWithRetry(retries = 3): Promise<Db> {
+  if (!client) {
+    throw new Error("No MongoDB client — MONGO_URI/MONGODB_URI not set.");
+  }
   try {
     await client.connect();
     console.log("🍃 Native MongoDB Client connected successfully");

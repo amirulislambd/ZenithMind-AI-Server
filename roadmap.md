@@ -441,7 +441,7 @@ Output: Provide the backend TypeScript contact interface, the Express controller
 ```
 ---
 
-## 11. AI Features (Minimum 1 Required)
+## 11. [x] AI Features (Minimum 1 Required)
 
 Every project must implement at least two substantial Agentic AI features. These should go beyond simple text generation and demonstrate reasoning, decision-making, memory, or tool usage.
 
