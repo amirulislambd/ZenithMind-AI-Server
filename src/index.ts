@@ -36,7 +36,7 @@ dbPromise
     );
   });
 
-if (require.main === module) {
+if (!process.env.VERCEL && require.main === module) {
   app.listen(PORT, () => {
     console.log(`🚀 Server running dynamically on execution port ${PORT}`);
   });
