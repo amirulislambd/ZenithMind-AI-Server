@@ -11,7 +11,14 @@ if (!uri) {
   );
 }
 
-const client = uri ? new MongoClient(uri) : null;
+let client: MongoClient | null = null;
+if (uri) {
+  try {
+    client = new MongoClient(uri);
+  } catch (error) {
+    console.error("⚠️ Invalid MONGODB_URI provided. Database will use fallback mode.", error);
+  }
+}
 
 function createFallbackCollection<
   T extends Document = Document,
