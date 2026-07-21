@@ -81,7 +81,17 @@ async function connectWithRetry(retries = 3): Promise<Db> {
   }
 }
 
-const dbPromise: Promise<Db> = connectWithRetry();
+const dbPromise: Promise<Db> = (async () => {
+  try {
+    return await connectWithRetry();
+  } catch (error) {
+    console.warn(
+      "⚠️ MongoDB unavailable. Continuing with fallback mode.",
+      error,
+    );
+    return {} as Db;
+  }
+})();
 
 export type Collections = {
   user: Collection<Document>;

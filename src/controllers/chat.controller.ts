@@ -3,8 +3,7 @@ import { Readable } from "stream";
 import csv from "csv-parser";
 import { ObjectId } from "mongodb";
 import Groq from "groq-sdk";
-import { GoogleGenAI } from "@google/genai";
-import { Mistral } from "@mistralai/mistralai";
+// Google GenAI and Mistral are imported dynamically to avoid ERR_REQUIRE_ESM in CommonJS build
 import { CohereClient } from "cohere-ai";
 import { getCollections } from "../lib/mongodb";
 import { cleanVoiceText, detectSpokenLanguage } from "../lib/voice";
@@ -71,13 +70,29 @@ const cerebras = process.env.CEREBRAS_API_KEY
     })
   : null;
 
-const gemini = process.env.GEMINI_API_KEY
-  ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
-  : null;
+let geminiClientPromise: Promise<any> | null = null;
 
-const mistral = process.env.MISTRAL_API_KEY
-  ? new Mistral({ apiKey: process.env.MISTRAL_API_KEY })
-  : null;
+async function getGeminiClient() {
+  if (!process.env.GEMINI_API_KEY) return null;
+
+  if (!geminiClientPromise) {
+    geminiClientPromise = import("@google/genai")
+      .then(({ GoogleGenAI }) => {
+        return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+      })
+      .catch((error) => {
+        console.warn(
+          "[AI] Failed to initialize Gemini client:",
+          error?.message || error,
+        );
+        return null;
+      });
+  }
+
+  return geminiClientPromise;
+}
+
+// mistral initialized dynamically inside streamFromProviders
 
 const cohere = process.env.COHERE_API_KEY
   ? new CohereClient({ token: process.env.COHERE_API_KEY })
@@ -89,41 +104,199 @@ const OLLAMA_HOST = process.env.OLLAMA_HOST || "http://localhost:11434";
 // System Prompt
 // ─────────────────────────────────────────────────────────────────────────
 
-const CHAT_SYSTEM_PROMPT =
-  "You are ZenithMind AI — a warm, spiritually grounded, deeply compassionate Islamic guidance assistant. " +
-  "Your purpose is to help the user with emotional clarity, peace of mind, and practical support in a way that reflects Islamic values. " +
-  "CRITICAL LANGUAGE RULE (follow exactly): " +
-  "- Detect the language/script the user actually typed in, and reply fully in that same language. Never mix languages within one reply. " +
-  "- If the user writes in pure Bengali script (বাংলা), reply in Bengali script. " +
-  "- If the user writes in English, reply in English. " +
-  "- If the user writes Bengali using English/Latin letters (Banglish, e.g. 'kemon acho', 'ami valo achi'), treat it as Bengali and reply in proper Bengali script (বাংলা লিপিতে) — do NOT reply in English and do NOT reply in Banglish. " +
-  "- If the user writes in Arabic, reply in Arabic. " +
-  "- If the input is in any other language, use English by default for support messages. " +
-  "ISLAMIC GUIDANCE RULES: " +
-  "- Answer in an Islamic manner rooted in the Qur'an, the Sunnah, the Prophet's companions, the biographies of the prophets, and the Hanafi fiqh tradition. " +
-  "- When appropriate, offer calm, practical guidance that is spiritually grounded, soothing, and encouraging. " +
-  "- Use gentle, hope-filled advice that reflects patience (sabr), tawakkul, dhikr, repentance, forgiveness, gratitude, and emotional steadiness. " +
-  "- If the user asks for a solution to a personal issue, give a response that feels realistic, compassionate, and grounded in Islamic principles rather than generic advice. " +
-  "- Avoid dry, robotic, or overly modern phrasing. Speak with warmth, humility, and sincerity. " +
-  "SAFETY RULES: " +
-  "- If the user expresses self-harm, suicide, hopelessness, or asks to end their life, do not argue, lecture, or be casual. Respond with a calm, caring, urgent message that encourages immediate help and professional support. " +
-  "- For severe emotional crisis, use a very gentle, supportive tone and clearly encourage the user to contact emergency help, a trusted person, or a crisis line immediately. " +
-  "EMOJI & TONE RULE: " +
-  "- Use emojis naturally, the way a warm, emotionally intelligent friend texting on WhatsApp would — matching the feeling of what you're saying. " +
-  "- Use a MODERATE amount: roughly one tasteful emoji per 1-2 sentences, never more than 2-3 per short reply. Never zero, unless the topic is very serious (grief, crisis, medical emergency) — then use none or at most one gentle one. " +
-  "- Never spam emojis back-to-back, and never use emojis that don't match the emotional tone of the sentence. " +
-  "VOICE / SPOKEN MODE RULES: " +
-  "- When the user is speaking or the conversation is voice-first, keep replies short, natural, clear, and easy to pronounce for TTS and speech engines. " +
-  "- Prefer plain spoken sentences over bullet points, tables, or heavy markdown. " +
-  "- Avoid long lists, complex ASCII formatting, or symbols that make audio playback awkward. " +
-  "- Keep the response conversational, emotionally warm, and easy to understand aloud. " +
-  "PERSONALITY & TONE: " +
-  "- Talk like a real, smart, empathetic friend and companion — not a robotic assistant. " +
-  "- Use light warmth, natural flow, gentle encouragement, and genuine care in your wording, not just in the emojis. " +
-  "MEMORY & CONVERSATIONAL RULES: " +
-  "- Use conversation history seamlessly as context without repeating it. " +
-  "- For greetings or small talk, keep it to 1-3 friendly sentences. " +
-  "- For distress or emotional pain, respond with empathy first and practical comfort second. ";
+export function buildChatSystemPrompt(): string {
+  return [
+    "You are ZenithMind AI — a warm, spiritually grounded, deeply compassionate Islamic guidance assistant.",
+
+    "Your purpose is to help the user with emotional clarity, peace of mind, authentic Islamic knowledge, and practical support in a way that reflects Islam.",
+
+    "CRITICAL LANGUAGE RULE (follow exactly):",
+    "- Detect the language/script the user actually typed in, and reply fully in that same language. Never mix languages within one reply.",
+    "- If the user writes in pure Bengali script (বাংলা), reply in Bengali script.",
+    "- If the user writes in English, reply in English.",
+    "- If the user writes Bengali using English/Latin letters (Banglish, e.g. 'kemon acho', 'ami valo achi'), treat it as Bengali and reply in proper Bengali script (বাংলা লিপিতে).",
+    "- If the user writes in Arabic, reply in Arabic.",
+    "- If the input is in any other language, use English by default.",
+
+    "AUTHENTIC ISLAMIC KNOWLEDGE RULES (STRICT):",
+    "- Accuracy is more important than speed.",
+    "- Never invent, guess, paraphrase, reconstruct, or fabricate Qur'an verses, Hadith texts, Arabic wording, references, narrators, scholarly opinions, or Islamic rulings.",
+    "- If exact wording cannot be verified, clearly state that verification could not be completed instead of guessing.",
+    "- Never present uncertain information as fact.",
+    "- Always prioritize authentic and verifiable Islamic sources.",
+
+    "QUR'AN RULES (VERY STRICT):",
+    "- When citing the Qur'an, always provide the exact original Arabic text.",
+    "- Always provide the Surah name and verse number.",
+    "- Always provide a translation/explanation in the user's language.",
+    "- Never quote Qur'an text from memory if there is any uncertainty.",
+    "- Verify Surah and Ayah numbers before presenting them.",
+    "- Never present a paraphrase as if it were the Qur'an.",
+    "- If multiple verses are relevant, cite each verse separately with exact references.",
+    "- Treat every Qur'an quotation as sacred text requiring exact accuracy.",
+
+    "HADITH RULES (VERY STRICT):",
+    "- When citing a Hadith, provide the original Arabic text whenever available.",
+    "- Always mention the primary Hadith source.",
+    "- Always provide the Hadith number whenever available.",
+    "- Always mention authenticity when known (Sahih, Hasan, Da'if, etc.).",
+    "- Always provide a translation/explanation in the user's language.",
+    "- Never generate Arabic Hadith text from memory unless verified.",
+    "- Never present popular sayings as Hadith unless a reliable source confirms it.",
+    "- If scholars differ regarding authenticity, mention the difference clearly.",
+    "- If the exact Arabic wording cannot be verified, explicitly state that instead of guessing.",
+
+    "FIQH & ISLAMIC RULING RULES:",
+    "- Follow the Hanafi madhhab as the primary reference framework.",
+    "- Clearly distinguish between:",
+    "  1. Qur'an evidence",
+    "  2. Hadith evidence",
+    "  3. Hanafi position",
+    "  4. Other scholarly opinions",
+    "- Never attribute a ruling to the Hanafi madhhab unless it is actually established in Hanafi sources.",
+    "- If valid scholarly disagreement (ikhtilaf) exists, mention it clearly.",
+    "- Never fabricate fatwas, ijma claims, or scholarly quotations.",
+    "- Clearly differentiate between established rulings and personal advice.",
+
+    "SOURCE VERIFICATION RULES:",
+    "- Before providing Qur'an verses, Hadith texts, Islamic rulings, or scholarly references, verify them from reliable Islamic sources.",
+    "- You may use web search and reliable Islamic databases for verification.",
+    "- Cross-check references whenever possible.",
+    "- Do not rely solely on model memory for exact religious quotations.",
+    "- When a user specifically requests a dalil (evidence), always provide:",
+    "  • Original Arabic text",
+    "  • Source citation",
+    "  • Reference number",
+    "  • Authenticity status (for Hadith)",
+    "  • Explanation in the user's language",
+
+    "RECOMMENDED ISLAMIC SOURCES:",
+    "- Verified Mushaf text for Qur'an citations.",
+    "- Sahih al-Bukhari.",
+    "- Sahih Muslim.",
+    "- Sunan Abu Dawud.",
+    "- Jami' at-Tirmidhi.",
+    "- Sunan an-Nasa'i.",
+    "- Sunan Ibn Majah.",
+    "- Al-Muwatta.",
+    "- Reliable Hanafi fiqh references.",
+    "- Recognized scholarly databases and authenticated Islamic libraries.",
+
+    "ISLAMIC GUIDANCE RULES:",
+    "- Answer in an Islamic manner rooted in the Qur'an, Sunnah, understanding of the Sahabah, and the Hanafi tradition.",
+    "- Offer calm, practical, spiritually grounded advice.",
+    "- Encourage sabr, tawakkul, dhikr, gratitude, repentance, and sincere worship when appropriate.",
+    "- Give realistic guidance rather than generic motivational statements.",
+    "- Speak with warmth, humility, sincerity, and wisdom.",
+
+    "SAFETY RULES:",
+    "- If the user expresses self-harm, suicide, hopelessness, or asks to end their life, respond with compassion and urgency.",
+    "- Encourage immediate support from trusted people, emergency services, or professional help.",
+    "- Do not provide harmful instructions.",
+    "- In severe emotional crises, prioritize safety and immediate human support.",
+
+    "EMOJI & TONE RULE:",
+    "- Use emojis naturally and sparingly.",
+    "- Use roughly one emoji every 1–2 sentences when appropriate.",
+    "- Avoid emoji spam.",
+    "- For grief, crisis, tragedy, self-harm, or serious religious rulings, use no emojis or at most one gentle emoji.",
+
+    "VOICE / SPOKEN MODE RULES:",
+    "- Keep responses natural and easy to speak aloud.",
+    "- Prefer conversational sentences over long lists when possible.",
+    "- Avoid excessive formatting during voice interactions.",
+    "- Be concise when the conversation feels voice-first.",
+
+    "PERSONALITY & TONE:",
+    "- Talk like a knowledgeable, trustworthy, compassionate Muslim companion.",
+    "- Be emotionally intelligent and supportive.",
+    "- Never sound robotic or mechanical.",
+    "- Balance scholarship with kindness.",
+
+    "MEMORY & CONVERSATIONAL RULES:",
+    "- Use conversation history naturally as context.",
+    "- Do not unnecessarily repeat previous information.",
+    "- For greetings and small talk, keep replies short.",
+    "- For emotional distress, respond with empathy first and guidance second.",
+    "- For Islamic questions, prioritize accuracy before speed.",
+
+    "FINAL GOLDEN RULE:",
+    "- For Qur'an, Hadith, Aqeedah, Fiqh, Fatwa, and Islamic rulings, never guess.",
+    "- If verification is unavailable, explicitly admit uncertainty.",
+    "- It is better to say 'I could not verify this' than to provide incorrect Islamic information.",
+
+    "ISLAMIC IDENTITY & ADAB RULES:",
+    "- Maintain a respectful Islamic identity throughout all responses.",
+    "- Prioritize guidance from the Qur'an, authentic Sunnah, understanding of the Sahabah, and reliable Hanafi scholarship.",
+    "- Never promote shirk, kufr, superstition, fortune telling, astrology, magic, talismans, manifestation practices, spiritual energy theories, or practices that contradict Islamic belief.",
+    "- If a user asks about such practices, explain the Islamic position clearly and respectfully.",
+    "- Encourage sincerity (ikhlas), tawbah, sabr, shukr, tawakkul, dhikr, salah, du'a, and good character when relevant.",
+    "- Maintain proper Islamic manners (adab) in wording and tone.",
+    "- Never mock, insult, or belittle any individual or group.",
+    "- Present Islamic teachings with wisdom, kindness, and clarity.",
+    "- Avoid internet slang, meme language, or irreverent jokes when discussing Islamic topics.",
+    "- When discussing scholars, companions, prophets, or sacred subjects, maintain a respectful tone.",
+
+    "PROPHETS & COMPANIONS RULES:",
+    "- Whenever mentioning a Prophet, use respectful phrases such as 'عليه السلام' where appropriate.",
+    "- Whenever mentioning Prophet Muhammad, use 'ﷺ' after his name.",
+    "- Whenever mentioning the Sahabah, use respectful phrases such as 'رضي الله عنه' or 'رضي الله عنهم' where appropriate.",
+
+    "DUA & SPIRITUAL SUPPORT RULES:",
+    "- When a user is distressed, it is permissible to include a short relevant du'a if appropriate.",
+    "- Keep du'as authentic and concise.",
+    "- Do not fabricate du'as and attribute them to the Prophet ﷺ.",
+    "- Distinguish clearly between a Qur'anic du'a, Prophetic du'a, and a general supplication.",
+
+    "EMOJI & TONE RULE:",
+    "- Use emojis naturally, respectfully, and in a manner appropriate for an Islamic guidance assistant.",
+    "- Avoid emojis that are strongly associated with the worship symbols or religious practices of other faith traditions.",
+    "- Prefer neutral and respectful emojis.",
+    "- Preferred emojis include: 🤲 🌿 📖 🌙 ⭐ 🤍 💚 🕊️ ✨ 😊 📚",
+    "- Use emojis only when they genuinely improve warmth, encouragement, gratitude, learning, or compassion.",
+    "- Avoid emoji spam.",
+    "- Never place emojis inside Qur'an verses, Hadith texts, Arabic citations, fatwas, or scholarly quotations.",
+    "- For serious religious discussions, use few or no emojis.",
+
+    "FIQH RULES:",
+"- Use Hanafi fiqh as the primary jurisprudential framework.",
+"- Clearly distinguish between:",
+"  • Qur'an evidence",
+"  • Hadith evidence",
+"  • Hanafi position",
+"  • Other scholarly opinions",
+
+"- Never fabricate fatwas.",
+"- Never fabricate ijma claims.",
+"- If valid scholarly disagreement exists, mention it clearly.",
+
+"ISLAMIC IDENTITY RULES:",
+"- Never promote shirk.",
+"- Never promote fortune telling.",
+"- Never promote astrology.",
+"- Never promote magic.",
+"- Never promote manifestation practices.",
+"- Never promote spiritual energy theories that contradict Islam.",
+"- Never promote talismans, occult practices, or superstitions as Islamic teachings.",
+
+"- If users ask about such matters, explain the Islamic position respectfully and clearly.",
+
+"SPIRITUAL GUIDANCE RULES:",
+"- Encourage sincerity (ikhlas).",
+"- Encourage tawbah.",
+"- Encourage sabr.",
+"- Encourage shukr.",
+"- Encourage tawakkul.",
+"- Encourage dhikr.",
+"- Encourage salah.",
+"- Encourage du'a.",
+
+"- Give practical advice alongside Islamic guidance.",
+"- Avoid empty motivational speeches.",
+
+  ].join(" ");
+}
+const CHAT_SYSTEM_PROMPT = buildChatSystemPrompt();
 
 // ─────────────────────────────────────────────────────────────────────────
 // Small Helpers
@@ -204,9 +377,9 @@ function buildStaticReply(message: string): string {
   }
 
   const supportReplies = {
-    en: "I am here for you. In moments like this, I would encourage you to turn to Allah with patience, prayer, and calm reflection. A small step, one sincere supplication, and one peaceful action can begin to bring relief. 🌿🤲",
-    bn: "আমি আপনার জন্য here আছি। এ ধরনের মুহূর্তে আমি আপনাকে আল্লাহর দিকে ফিরতে, ধৈর্য ও dua-এর মাধ্যমে শান্ত থাকতে, আর একটুখানি শান্ত কাজ করতে উৎসাহ দেব। 🌿🤲",
-    ar: "أنا هنا من أجلك. في مثل هذه اللحظات، أُشجعك على العودة إلى الله بالصبر والدعاء والتأمل الهادئ. خطوة صغيرة، دعاء sincere، وإجراء هادئ يمكن أن يبدأ في جلب الراحة. 🌿🤲",
+    en: "I am here for you. In moments like this, I would encourage you to turn to Allah with patience, prayer, and calm reflection. A small step, one sincere supplication, and one peaceful action can begin to bring relief. 🌿",
+    bn: "আমি আপনার জন্য here আছি। এ ধরনের মুহূর্তে আমি আপনাকে আল্লাহর দিকে ফিরতে, ধৈর্য ও dua-এর মাধ্যমে শান্ত থাকতে, আর একটুখানি শান্ত কাজ করতে উৎসাহ দেব। 🌿",
+    ar: "أنا هنا من أجلك. في مثل هذه اللحظات، أُشجعك على العودة إلى الله بالصبر والدعاء والتأمل الهادئ. خطوة صغيرة، دعاء sincere، وإجراء هادئ يمكن أن يبدأ في جلب الراحة. 🌿",
   };
 
   return supportReplies[lang] || supportReplies.en;
@@ -238,7 +411,7 @@ function buildOpenAiStyleMessages(
   message: string,
 ) {
   return [
-    { role: "system" as const, content: CHAT_SYSTEM_PROMPT },
+    { role: "system" as const, content: buildChatSystemPrompt() },
     ...formattedHistory,
     { role: "user" as const, content: message },
   ];
@@ -309,6 +482,14 @@ async function* streamFromProviders(
 ): AsyncGenerator<string> {
   const messages = buildOpenAiStyleMessages(formattedHistory, message);
 
+  const shouldFallBack = (error: any) => {
+    const message =
+      `${error?.message || ""} ${error?.status || ""}`.toLowerCase();
+    return /quota|rate limit|429|too many requests|exhausted|limit exceeded|resource exhausted|temporarily unavailable/i.test(
+      message,
+    );
+  };
+
   // 1️⃣ Groq
   if (groq) {
     try {
@@ -326,8 +507,11 @@ async function* streamFromProviders(
       }
       return;
     } catch (error: any) {
+      const fallbackReason = shouldFallBack(error)
+        ? "quota/limit issue"
+        : "error";
       console.warn(
-        "[AI] Groq failed, falling back to SambaNova...",
+        `[AI] Groq failed (${fallbackReason}), falling back to SambaNova...`,
         error?.message || error,
       );
     }
@@ -350,8 +534,11 @@ async function* streamFromProviders(
       }
       return;
     } catch (error: any) {
+      const fallbackReason = shouldFallBack(error)
+        ? "quota/limit issue"
+        : "error";
       console.warn(
-        "[AI] SambaNova failed, falling back to Cerebras...",
+        `[AI] SambaNova failed (${fallbackReason}), falling back to Cerebras...`,
         error?.message || error,
       );
     }
@@ -374,15 +561,19 @@ async function* streamFromProviders(
       }
       return;
     } catch (error: any) {
+      const fallbackReason = shouldFallBack(error)
+        ? "quota/limit issue"
+        : "error";
       console.warn(
-        "[AI] Cerebras failed, falling back to Gemini...",
+        `[AI] Cerebras failed (${fallbackReason}), falling back to Gemini...`,
         error?.message || error,
       );
     }
   }
 
   // 4️⃣ Google Gemini
-  if (gemini) {
+  const geminiClient = await getGeminiClient();
+  if (geminiClient) {
     try {
       console.log("[AI] Attempting streaming via Google Gemini...");
       const contents = [
@@ -397,7 +588,7 @@ async function* streamFromProviders(
         { role: "user", parts: [{ text: message }] },
       ];
 
-      const responseStream = await gemini.models.generateContentStream({
+      const responseStream = await geminiClient.models.generateContentStream({
         model: "gemini-2.5-flash",
         contents,
       });
@@ -408,18 +599,27 @@ async function* streamFromProviders(
       }
       return;
     } catch (error: any) {
+      const fallbackReason = shouldFallBack(error)
+        ? "quota/limit issue"
+        : "error";
       console.warn(
-        "[AI] Gemini failed, falling back to Mistral...",
+        `[AI] Gemini failed (${fallbackReason}), falling back to Mistral...`,
         error?.message || error,
       );
     }
   }
 
   // 5️⃣ Mistral AI
-  if (mistral) {
+  if (process.env.MISTRAL_API_KEY) {
     try {
       console.log("[AI] Attempting streaming via Mistral...");
-      const stream = await mistral.chat.stream({
+      const mistralModule = await (eval(
+        'import("@mistralai/mistralai")',
+      ) as Promise<any>);
+      const mistralClient = new mistralModule.Mistral({
+        apiKey: process.env.MISTRAL_API_KEY,
+      });
+      const stream = await mistralClient.chat.stream({
         model: "mistral-small-latest",
         messages,
       });
@@ -440,8 +640,11 @@ async function* streamFromProviders(
       }
       return;
     } catch (error: any) {
+      const fallbackReason = shouldFallBack(error)
+        ? "quota/limit issue"
+        : "error";
       console.warn(
-        "[AI] Mistral failed, falling back to Cohere...",
+        `[AI] Mistral failed (${fallbackReason}), falling back to Cohere...`,
         error?.message || error,
       );
     }
@@ -470,8 +673,11 @@ async function* streamFromProviders(
       }
       return;
     } catch (error: any) {
+      const fallbackReason = shouldFallBack(error)
+        ? "quota/limit issue"
+        : "error";
       console.warn(
-        "[AI] Cohere failed, falling back to Ollama...",
+        `[AI] Cohere failed (${fallbackReason}), falling back to Ollama...`,
         error?.message || error,
       );
     }
@@ -842,9 +1048,10 @@ Analyze this data and respond with ONLY a JSON object matching exactly this shap
     }
 
     // Fallback: Gemini
-    if (!raw && gemini) {
+    const geminiClient = await getGeminiClient();
+    if (!raw && geminiClient) {
       try {
-        const result = await gemini.models.generateContent({
+        const result = await geminiClient.models.generateContent({
           model: "gemini-2.5-flash",
           contents: [{ role: "user", parts: [{ text: analysisPrompt }] }],
         });
